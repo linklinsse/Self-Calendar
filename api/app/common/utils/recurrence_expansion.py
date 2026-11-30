@@ -22,7 +22,7 @@ both clients have always done — an event at 09:00 recurs at 09:00, not at a
 fixed UTC offset, so it survives a DST boundary the way a person expects.
 The API stores unix timestamps with no timezone attached, so "local" here
 means the timezone the caller passes in. There is no per-event timezone
-column yet (see review.md §5); until there is, the client's own timezone is
+column yet (see "No timezone model" in api/README.md); until there is, the client's own timezone is
 the best available answer and is sent explicitly rather than guessed.
 """
 

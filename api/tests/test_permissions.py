@@ -1,11 +1,10 @@
 """
 Permission / authorization regression tests.
 
-These pin the specific critical findings from self-calendar-code-review.md
-that a static read-through missed and only an HTTP-level test would catch
-— #1 (missing authz on get_lnk_user_calendar), #2 (privilege escalation via
-the "first membership is free" trust inference), and the category
-cross-calendar leak. If any of these regress, this file should fail loudly.
+These pin authorization bugs that a static read-through missed and only an
+HTTP-level test would catch — missing authz on get_lnk_user_calendar,
+privilege escalation via the "first membership is free" trust inference,
+and the category cross-calendar leak. If any of these regress, this file should fail loudly.
 """
 
 import time

@@ -48,8 +48,9 @@ class Settings(BaseSettings):
 
     # ── CORS ────────────────────────────────────
     # Empty by default — no cross-origin requests are allowed unless explicitly
-    # configured. Add origins in .env as a comma-separated list:
-    #   CORS_ORIGINS=http://localhost:5173,https://app.example.com
+    # configured. Add origins in .env as a JSON list (pydantic-settings
+    # rejects a plain comma-separated value at startup):
+    #   CORS_ORIGINS=["http://localhost:5173","https://app.example.com"]
     # A warning is printed at startup for every origin that is allowed.
     CORS_ORIGINS: list[str] = []
 

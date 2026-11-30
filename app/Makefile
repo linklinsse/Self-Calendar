@@ -11,7 +11,7 @@ NC     := \033[0m
 NODE         := node
 NPM          := npm
 CAP          := npx cap
-DIST         := dist
+DIST         := build
 DOCKER_IMAGE := selfcalendar-web
 
 # Detect OS for open command / gradlew wrapper name
@@ -77,7 +77,7 @@ init:
 	  @capacitor/ios
 	@echo "$(GREEN)→ Initialising Capacitor (if not already done)…$(NC)"
 	@if [ ! -f capacitor.config.json ]; then \
-	  $(CAP) init "Self Calendar" "app.selfcalendar.app" --web-dir dist; \
+	  $(CAP) init "Self Calendar" "app.selfcalendar.app" --web-dir $(DIST); \
 	fi
 	@echo "$(GREEN)→ Adding native platforms (if not present)…$(NC)"
 	@if [ ! -d android ]; then $(CAP) add android; fi

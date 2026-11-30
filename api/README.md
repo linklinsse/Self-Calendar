@@ -60,12 +60,13 @@ It allows users to manage their own calendars, share them with others using a ro
 api/
 ├── app/
 │   ├── app.py                              # FastAPI instance, lifespan, router registration
+│   ├── cli.py                              # Operator commands: reset-password, list-users
 │   ├── common/
 │   │   ├── config.py                       # Typed settings loaded from .env
 │   │   ├── db_connection.py                # Engine, session factory, SessionDep
 │   │   ├── enums.py                        # CalendarRight, EventRecurenceType/EndType enums
 │   │   ├── errors.py                       # Central error catalogue — raise_app_error(AppErrorCode.X)
-│   │   ├── security.py                     # OAuth2 scheme, JWT encode/decode, password hashing
+│   │   ├── security.py                     # Bearer scheme, JWT encode/decode, password hashing
 │   │   ├── contexts/
 │   │   │   └── logged_user_context.py      # Request-scoped user context (ContextVar)
 │   │   ├── dependencies/
@@ -73,6 +74,7 @@ api/
 │   │   ├── middleware/
 │   │   │   └── rate_limit_middleware.py    # Per-IP failure window for login, register, sharing, change-password
 │   │   └── utils/
+│   │       ├── recurrence_expansion.py     # Canonical recurrence expansion (GET /event/range?expand=true)
 │   │       └── verify_user_right_calendar.py     # Permission level check helper
 │   ├── models/                             # SQLModel table definitions (DB layer)
 │   │   ├── obj_user_model.py
@@ -107,8 +109,17 @@ api/
 │       ├── user_calendar_routing.py
 │       ├── event_routing.py                # Includes recurrence exception delete
 │       └── category_routing.py
+├── migrations/                             # Alembic revisions, applied automatically on startup
+├── scripts/
+│   ├── generate_conformance_fixture.py     # Regenerates the app's recurrence test fixture
+│   └── import_google_calendar.py           # One-off Google Calendar import
+├── tests/                                  # pytest suite (no conf/.env needed)
 ├── bruno/                                  # Bruno API collection (local HTTP client)
+├── conf/.env.template                      # Settings template for running outside Docker
+├── alembic.ini
 ├── Dockerfile
+├── docker-entrypoint.sh                    # Fixes ./db ownership, then drops to nonroot
+├── selfcalendar-cli.sh                     # `selfcalendar` wrapper for app/cli.py in the image
 ├── Makefile
 ├── pyproject.toml
 └── README.md
@@ -189,7 +200,7 @@ The API will be available at `http://localhost:8082`. For running the api togeth
 
 ## API Reference
 
-All routes except `/auth/login` and `/auth/register` require a Bearer token in the `Authorization` header:
+All routes except `/auth/config`, `/auth/login`, `/auth/register` and `/auth/refresh` require a Bearer token in the `Authorization` header:
 
 ```
 Authorization: Bearer <token>
@@ -226,6 +237,7 @@ Passwords (register and password-change) must be between **12 and 72 characters*
 |--------|-------------------------|------------|--------------------------------|
 | POST   | `/calendar/`            | ✓          | Create a new calendar          |
 | GET    | `/calendar/`            | R          | List all accessible calendars  |
+| PATCH  | `/calendar/reorder`     | ✓          | Set your own calendar order (`{"calendar_ids": [...]}`, exactly your calendars, each once) |
 | GET    | `/calendar/{id}`        | R          | Get a single calendar          |
 | PATCH  | `/calendar/{id}`        | O          | Update calendar metadata       |
 | DELETE | `/calendar/{id}`        | O          | Delete a calendar              |
@@ -250,6 +262,8 @@ Query parameters for `GET /event/range` (repeat `calendar_ids`/`category_ids` fo
 | `to_date`      | integer              | No       | Range end (Unix timestamp, default: unbounded) |
 | `category_ids` | string (repeatable)  | No       | Filter by category                 |
 | `limit`        | integer              | No       | Max rows returned (default/max: 1000) |
+| `expand`       | boolean              | No       | Return one entry per occurrence, exclusions applied, instead of each recurring event once with its rule (default: false) |
+| `timezone`     | string (IANA name)   | No       | Zone used to expand occurrences, e.g. `Europe/Paris` — only with `expand=true` (default: UTC) |
 
 #### Recurring events
 
@@ -266,7 +280,7 @@ Pass `obj_recurence` on create/edit to make an event recurring:
 }
 ```
 
-`days` is a 7-character Monday-first bitmask (weekly recurrence only). `endType` is `N` (never), `C` (after `count` occurrences), or `U` (until a given Unix timestamp). Editing an event's `obj_recurence` replaces the recurrence rule wholesale (the old one is deleted, a new one is created) — editing any other field leaves an existing recurrence untouched.
+`days` is a 7-character Monday-first bitmask (weekly recurrence only). `endType` is `N` (never), `C` (after `count` occurrences), or `U` (until a given Unix timestamp). Changing an event's `obj_recurence` replaces the rule (a new row is created and the excluded occurrences are carried over); sending the same rule back unchanged — as the web client does on every save — keeps it as is.
 
 ### Categories
 
@@ -310,15 +324,17 @@ SECRET_KEY=change-me
 # HS256, HS384 or HS512 only (tokens are signed with SECRET_KEY).
 ALGORITHM=HS256
 ACCESS_TOKEN_EXPIRE_MINUTES=1440
+# Refresh tokens (Android widget), default 30 days
+REFRESH_TOKEN_EXPIRE_MINUTES=43200
 
 # SQLite for development; swap to PostgreSQL for production
 DB_URL=sqlite:///./dev.db
 # DB_URL=postgresql+psycopg2://user:password@host/dbname
 
-# Comma-separated list of allowed CORS origins.
-# Empty by default — no cross-origin requests are permitted.
-# A warning is printed at startup for every origin listed here.
-# CORS_ORIGINS=http://localhost:5173,https://app.example.com
+# Allowed CORS origins, as a JSON list (a plain comma-separated value is
+# rejected at startup). Empty by default — no cross-origin requests are
+# permitted. A warning is printed at startup for every origin listed here.
+# CORS_ORIGINS=["http://localhost:5173","https://app.example.com"]
 
 # ── Rate limiting ────────────────────────────────────────────────────────
 # Applies to login, register, adding a calendar member and change-password.
@@ -331,7 +347,7 @@ RATE_LIMIT_WINDOW_SECONDS=900
 RATE_LIMIT_TIMEOUT_SECONDS=180
 ```
 
-To switch to PostgreSQL, update `DB_URL` — no source code changes are required.
+To switch to PostgreSQL, update `DB_URL` and add a driver (`uv add psycopg2-binary`) — no other code changes are required. Note that SQLite is the only database the test suite and the migrations are exercised against.
 
 ---
 
@@ -369,14 +385,12 @@ CI for both sub-projects runs in [`../.github/workflows/ci.yml`](../.github/work
 
 ## Known Limitations & TODOs
 
-- **`ObjEventModel.category_id` is not a real foreign key.** `DELETE /category/{id}` now clears `category_id` on every event referencing it, in the same transaction, so the dangling reference is gone in practice — but the invariant is enforced by that one call site rather than by the database, and any future write path can reintroduce it. Adding the constraint means an `ALTER TABLE`, i.e. a table rebuild on SQLite, which needs migration tooling this project doesn't have yet.
-- **No migration tooling.** `create_db_and_tables()` is `SQLModel.metadata.create_all()`, which creates missing tables and never alters existing ones. Every schema change so far has been additive by luck; two known fixes are blocked on this (the `category_id` FK above, and a `UNIQUE` on `recurence_id`). Adding Alembic while there is one deployed database is much easier than adding it later.
-- **Recurrence editing replaces the rule wholesale on a real change** — `edit_event` deletes the old `ObjEventRecurenceModel` row and creates a new one, carrying its exception rows across. An *unchanged* rule is detected and skipped (`recurrence_rules_match`), which matters because the web client resends the full recurrence on every save. `obj_event_recurente_service.update_event_recurence` exists commented-out as a starting point for a real partial-update.
-- **`SECRET_KEY` default is insecure** — the app now refuses to start if it's left at the default or the `.env.template` placeholder (anything starting with `"change-me"`), so this can no longer reach a running deployment silently, but you still need to set a real value.
-- **Refresh tokens are not rotated and cannot be revoked individually.** The only revocation lever is `token_version`, which invalidates *all* of a user's tokens at once (bumped on password change). Per-device revocation, or detecting a stolen-and-replayed refresh token, needs a server-side token table.
-- **No timezone model.** Recurrence exceptions are still keyed on the client's local midnight, so a user who travels — or two users sharing a calendar across timezones — can compute different midnights for the same occurrence. Both clients now *match* exceptions by calendar day rather than exact epoch, which removes the silent near-miss failures, but the underlying ambiguity remains. All-day is likewise inferred from the timestamps rather than stored as a column.
-- **No reverse proxy** — the browser calls this API directly on its own port, which is why `CORS_ORIGINS` needs to be configured at all.
-- ~~**No permission matrix**~~ — `tests/test_permission_matrix.py` now asserts every calendar-scoped endpoint against every right level (O/W/R/none). It found a real information leak on its first run; see below.
+- **Recurrence editing replaces the rule wholesale on a real change** — `edit_event` deletes the old `ObjEventRecurenceModel` row and creates a new one, carrying its exception rows across. An *unchanged* rule is detected and skipped (`recurrence_rules_match`), which matters because the web client resends the full recurrence on every save. There is no partial update of a rule.
+- **`SECRET_KEY` has no safe default** — the app refuses to start if it's left at the default or the `.env.template` placeholder (anything starting with `"change-me"`) or is shorter than 32 characters, so you have to set a real value.
+- **Refresh tokens are not rotated and cannot be revoked individually.** The only revocation lever is `token_version`, which invalidates *all* of a user's tokens at once (bumped on password change and by `selfcalendar reset-password`). Per-device revocation, or detecting a stolen-and-replayed refresh token, needs a server-side token table.
+- **No timezone model.** Recurrence exceptions are still keyed on the client's local midnight, so a user who travels — or two users sharing a calendar across timezones — can compute different midnights for the same occurrence. Both clients *match* exceptions by calendar day rather than exact epoch, which removes the silent near-miss failures, but the underlying ambiguity remains. All-day is likewise inferred from the timestamps rather than stored as a column.
+- **No reverse proxy** — the browser calls this API directly on its own port, which is why `CORS_ORIGINS` needs to be configured at all, and why the web container can't send a meaningful Content-Security-Policy.
+- **Rate limiting is in-process memory** — it resets on restart and is not shared between workers. Behind a reverse proxy, uvicorn must be told to trust `X-Forwarded-For` (`--forwarded-allow-ips`), or every client shares the proxy's address.
+- **Recurrence expansion lives in two places.** `app/common/utils/recurrence_expansion.py` is canonical and served by `GET /event/range?expand=true`; the Android widget consumes it and expands nothing. The web client keeps its own copy for instant re-derivation on filter/view changes, pinned to this one by a generated conformance fixture. **After any deliberate recurrence change, run `uv run python scripts/generate_conformance_fixture.py` and re-run the app's tests** — CI fails if the committed fixture is stale.
 
-**Error semantics for denied requests.** A caller with **no membership** always gets **404**, never 403 — a 403 would confirm the resource exists to someone who should not be able to tell, and it is directly comparable, since `GET` on the same id answers 404. This is asserted strictly by the matrix. A caller who *is* a member but outranked may get 403 or 404; the codebase is split (resource routes answer 404 via `EVENT_NOT_FOUND`/`CALENDAR_NOT_FOUND`, membership and owner routes answer 403 `INSUFFICIENT_RIGHTS`) and both are safe, since a member already knows the resource exists. Worth unifying for API consistency one day; not a security matter.
-- **Recurrence expansion lives in two places, not three.** `app/common/utils/recurrence_expansion.py` is canonical and served by `GET /event/range?expand=true`; the Android widget consumes it and expands nothing. The web client keeps its own copy for instant re-derivation on filter/view changes, pinned to this one by a generated conformance fixture. **After any deliberate recurrence change, run `uv run python scripts/generate_conformance_fixture.py` and re-run the app's tests** — CI fails if the committed fixture is stale.
+**Error semantics for denied requests** (asserted for every calendar-scoped endpoint and right level by `tests/test_permission_matrix.py`). A caller with **no membership** always gets **404**, never 403 — a 403 would confirm the resource exists to someone who should not be able to tell, and it is directly comparable, since `GET` on the same id answers 404. A caller who *is* a member but outranked may get 403 or 404; the codebase is split (resource routes answer 404 via `EVENT_NOT_FOUND`/`CALENDAR_NOT_FOUND`, membership and owner routes answer 403 `INSUFFICIENT_RIGHTS`) and both are safe, since a member already knows the resource exists. Worth unifying for API consistency one day; not a security matter.

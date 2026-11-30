@@ -24,7 +24,7 @@ import sqlalchemy as sa
 # migrations as `sqlmodel.sql.sqltypes.…`, but Alembic's stock template does
 # not import the module — so a freshly generated revision raises NameError
 # the moment it runs. Imported unconditionally rather than per-revision.
-import sqlmodel
+import sqlmodel  # noqa: F401
 
 
 # revision identifiers, used by Alembic.

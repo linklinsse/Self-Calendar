@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import {
     cursor, currentView, visibleEvents,
-    openAddPanel, modalEventId, modalOccurrenceDate,
+    modalEventId, modalOccurrenceDate,
   } from '../../lib/stores/index.js';
   import {
     buildMonthGrid, DAY_ABBR_MON, sameDay, isToday,

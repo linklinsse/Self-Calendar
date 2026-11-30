@@ -9,7 +9,7 @@
    * That's 4 logical items, clean on any phone width.
    */
   import ViewSwitcher from './ui/ViewSwitcher.svelte';
-  import { sidebarOpen, openAddPanel } from '../lib/stores/index.js';
+  import { openAddPanel } from '../lib/stores/index.js';
 </script>
 
 <nav class="bottom-nav" aria-label="Mobile navigation">
