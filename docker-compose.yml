@@ -1,3 +1,11 @@
+# Base configuration — don't edit this file on a deployment: `git pull` would
+# then conflict with (or overwrite) your changes. Instead:
+#   - ports, API_BASE_URL, app settings  → .env       (see .env.example)
+#   - api secrets, CORS, database        → conf/.env  (see conf/.env.template)
+#   - anything else (volumes, reverse proxy, networks, labels, images)
+#                                        → docker-compose.override.yml
+#     (see docker-compose.override.example.yml; Compose loads it on its own)
+# All three are gitignored.
 services:
   web:
     build:

@@ -352,6 +352,17 @@ make docker-build # Build Docker image
 uv run mypy app/  # Strict type checking (currently has pre-existing findings, not enforced in CI)
 ```
 
+### Operator commands (`app/cli.py`)
+
+Server-side only, never exposed over HTTP:
+
+```bash
+uv run python -m app.cli list-users
+uv run python -m app.cli reset-password <username> [--generate | --password-stdin]
+```
+
+Run from `api/` (settings and a relative `DB_URL` resolve against the current directory, like the API itself); it refuses to run if the SQLite file doesn't exist rather than silently creating an empty one. In the Docker image the same thing is installed as `selfcalendar` (`docker compose exec api selfcalendar reset-password alice`), which also drops to the `nonroot` user so SQLite's `-wal`/`-shm` files never end up root-owned. A reset bumps `token_version`, like `PATCH /user/password`.
+
 CI for both sub-projects runs in [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml).
 
 ---

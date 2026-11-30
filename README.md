@@ -115,6 +115,39 @@ cp .env.example .env
 
 See `.env.example` for the full list of variables. One thing that file can't do for you: if you change `WEB_PORT`, also update `CORS_ORIGINS` in `conf/.env` to match — that's a separate file read by the `api` container itself, not reachable from `docker-compose.yml`'s own variable substitution.
 
+**Anything else you'd change in `docker-compose.yml`** (data directories outside the checkout, a reverse proxy, extra networks or labels, release images instead of local builds) goes in `docker-compose.override.yml` — also gitignored, and merged on top of `docker-compose.yml` by Compose automatically, so `docker compose up -d` needs no extra flag and `git pull` never conflicts with it:
+
+```bash
+cp docker-compose.override.example.yml docker-compose.override.yml
+# uncomment what you need, then check the merged result:
+docker compose config
+```
+
+If you had already edited `docker-compose.yml` itself, move those edits over once: `git diff docker-compose.yml` shows them, copy them into the override, then `git checkout docker-compose.yml` and pull.
+
+### Configuration files at a glance
+
+| File | Read by | Holds | In git? |
+|---|---|---|---|
+| `docker-compose.yml` | Compose | the base stack — don't edit | yes |
+| `docker-compose.override.yml` | Compose (automatically) | your changes to the stack | no |
+| `.env` | Compose (variable substitution) | ports, `API_BASE_URL`, app display settings | no |
+| `conf/.env` | the api container | `SECRET_KEY`, `CORS_ORIGINS`, `DB_URL`, `USER_CREATION` | no |
+| `db/prod.db` | the api container | all your data — back it up | no |
+
+### Admin commands
+
+Run on the server, against the running api container:
+
+```bash
+docker compose exec api selfcalendar list-users
+docker compose exec api selfcalendar reset-password alice             # prompts twice
+docker compose exec api selfcalendar reset-password alice --generate  # prints a random one
+echo 'new-password-here' | docker compose exec -T api selfcalendar reset-password alice --password-stdin
+```
+
+A reset applies the same rules as registration (12 characters minimum) and signs the user out everywhere — web, mobile app and widget — like a normal password change. Outside Docker, the same commands run from `api/` as `uv run python -m app.cli …`.
+
 ---
 
 ## High-level architecture

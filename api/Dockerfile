@@ -29,6 +29,11 @@ RUN mkdir -p /work/db && chown -R nonroot:nonroot /work/db
 # for why this is necessary and can't just be a build-time chown + USER.
 COPY docker-entrypoint.sh /docker-entrypoint.sh
 RUN chmod +x /docker-entrypoint.sh
+
+# Operator commands (reset a password, list users) — see app/cli.py:
+#   docker compose exec api selfcalendar reset-password <username>
+COPY selfcalendar-cli.sh /usr/local/bin/selfcalendar
+RUN chmod +x /usr/local/bin/selfcalendar
 ENTRYPOINT ["/docker-entrypoint.sh"]
 
 # autoheal (docker-compose.yml) restarts containers Docker reports as
