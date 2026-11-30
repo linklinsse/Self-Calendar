@@ -17,8 +17,7 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY docker-entrypoint.sh /docker-entrypoint.sh
 RUN chmod +x /docker-entrypoint.sh
 
-# autoheal (docker-compose.yml) restarts containers Docker reports as
-# unhealthy — without a HEALTHCHECK, "unhealthy" never fires and it's a no-op.
+# Reports the container's health to Docker (`docker ps`, `docker inspect`).
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget -qO- http://127.0.0.1/ >/dev/null || exit 1
 

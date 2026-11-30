@@ -1,10 +1,5 @@
 # docker-compose runtime state (see docker-compose.yml volume mounts)
 /conf/.env
-
-# Local changes to docker-compose.yml — see docker-compose.override.example.yml.
-# Compose merges this file automatically; keeping it out of git is what lets
-# `git pull` update docker-compose.yml without conflicting with your edits.
-/docker-compose.override.yml
 /db/*
 !/db/.gitkeep
 
