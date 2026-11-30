@@ -10,7 +10,7 @@
  *
  * Use window.__ENV__ in production Docker deployments so vars can change
  * without rebuilding the image. For local dev, prefix the bare name with
- * VITE_ in .env.local (e.g. VITE_MOCK_MODE=false) — the get() helper
+ * VITE_ in .env.local (e.g. VITE_API_BASE_URL=...) — the get() helper
  * looks up VITE_<KEY> in import.meta.env automatically.
  */
 

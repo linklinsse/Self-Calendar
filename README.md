@@ -32,7 +32,7 @@ Self-Calendar/
 ├── app/            SvelteKit frontend (Svelte 5, Vite, Capacitor for Android/iOS)
 ├── .github/        GitHub Actions workflows (CI + release)
 ├── VERSION         Single source of truth for the release version
-├── docs/           Release, Android build and go-public procedures
+├── docs/           Android release build procedure, README screenshots
 ├── AI-DISCLOSURE.md How much of this was written with AI, and which parts
 ├── LICENSE         MIT
 └── docker-compose.yml   Builds + runs app (nginx, :8686) + api (:8082) together
@@ -46,12 +46,12 @@ The two sub-projects are independent codebases (separate `package.json` / `pypro
 
 ```bash
 cd api && uv run pytest              # API: routes, permissions, importer parsing
-cd app && npm test                   # App: recurrence expansion (vitest)
+cd app && npm test                   # App: recurrence, stores, API client (vitest)
 ```
 
 The API suite needs no `conf/.env` — `api/tests/conftest.py` points `DB_URL` at a temp file and sets a `SECRET_KEY` before the app is imported. The importer tests skip themselves unless the optional extra is installed (`uv sync --extra google-import`).
 
-**CI runs on every push and pull request.** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs both suites plus the app build.
+**CI runs on every push and pull request.** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs both suites, `ruff check`, `svelte-check` and the app build — any of them failing fails the build.
 
 ---
 
@@ -115,6 +115,28 @@ cp .env.example .env
 
 See `.env.example` for the full list of variables. One thing that file can't do for you: if you change `WEB_PORT`, also update `CORS_ORIGINS` in `conf/.env` to match — that's a separate file read by the `api` container itself, not reachable from `docker-compose.yml`'s own variable substitution.
 
+### Configuration files at a glance
+
+| File | Read by | Holds | In git? |
+|---|---|---|---|
+| `docker-compose.yml` | Compose | the stack itself | yes |
+| `.env` | Compose (variable substitution) | ports, `API_BASE_URL`, app display settings | no |
+| `conf/.env` | the api container | `SECRET_KEY`, `CORS_ORIGINS`, `DB_URL`, `USER_CREATION` | no |
+| `db/prod.db` | the api container | all your data — back it up | no |
+
+### Admin commands
+
+Run on the server, against the running api container:
+
+```bash
+docker compose exec api selfcalendar list-users
+docker compose exec api selfcalendar reset-password alice             # prompts twice
+docker compose exec api selfcalendar reset-password alice --generate  # prints a random one
+echo 'new-password-here' | docker compose exec -T api selfcalendar reset-password alice --password-stdin
+```
+
+A reset applies the same rules as registration (12 characters minimum) and signs the user out everywhere — web, mobile app and widget — like a normal password change. Outside Docker, the same commands run from `api/` as `uv run python -m app.cli …`.
+
 ---
 
 ## High-level architecture
@@ -129,7 +151,7 @@ See `.env.example` for the full list of variables. One thing that file can't do 
 
 - **Auth**: username/password login → JWT bearer token, stored in `localStorage` on the client (`sc_auth_token`). `GET /auth/config` tells the client whether registration is open, so the login screen hides its Register tab on a server running `USER_CREATION=False`.
 - **Permissions**: three-level (`R`/`W`/`O`) per user-per-calendar, enforced in the api service layer via `verify_user_right_calendar`. Each calendar response also carries the caller's own `user_right`, so the app can gate owner-only UI (settings, edit/delete) without a second request.
-- **Events**: one-off or recurring (daily/weekly/monthly-style rules, modeled server-side by `ObjEventRecurenceModel` + client-side by `expandEventsForRange` in `app/src/lib/utils.js`). Individual occurrences of a recurring event can be deleted via an exception record without deleting the whole series; exceptions are matched to occurrences by calendar day. Note that recurrence expansion is implemented three times — Python, JavaScript, and a hand-maintained Kotlin port for the Android widget — and has drifted before, so changes to any of them should be checked against the others.
+- **Events**: one-off or recurring (daily/weekly/monthly-style rules, modeled server-side by `ObjEventRecurenceModel` + client-side by `expandEventsForRange` in `app/src/lib/utils.js`). Individual occurrences of a recurring event can be deleted via an exception record without deleting the whole series; exceptions are matched to occurrences by calendar day. Recurrence expansion exists twice: the canonical Python one (served by `GET /event/range?expand=true`, which the Android widget uses) and the web client's JavaScript copy, kept in line by a generated conformance fixture that CI checks.
 - **Categories**: server-backed CRUD (`/category`), used to color/group events per calendar.
 - **Themes**: pure client-side, no server dependency — see `app/README.md`.
 

@@ -1,17 +1,15 @@
 /**
  * calendar.service.js — Calendar HTTP service.
  *
- * Endpoints (OpenAPI):
+ * Endpoints used by the app:
  *   GET    /calendar/                            → Calendar[]  (ordered per-user, see reorder)
  *   POST   /calendar/              body          → Calendar
- *   GET    /calendar/{id}                        → Calendar
  *   PATCH  /calendar/{id}          body          → Calendar
  *   PATCH  /calendar/reorder       body          → void
  *   DELETE /calendar/{id}                        → void
  *
  *   POST   /user_calendar/         body          → UserCalendar
  *   GET    /user_calendar/all/{calendarId}       → UserCalendar[]
- *   GET    /user_calendar/{id}                   → UserCalendar
  *   PATCH  /user_calendar/{id}     body          → UserCalendar
  *   DELETE /user_calendar/{id}                   → void
  */
@@ -66,16 +64,6 @@ export async function createCalendar(payload) {
 }
 
 /**
- * Fetch a single calendar by id.
- * @param {string} id
- * @returns {Promise<Calendar>}
- */
-export async function fetchCalendar(id) {
-  const cal = await api.get(`/calendar/${id}`);
-  return { on: true, ...toClient(cal) };
-}
-
-/**
  * Update an existing calendar's metadata.
  * @param {string} id
  * @param {{ title?: string, color?: string, description?: string }} payload
@@ -122,15 +110,6 @@ export async function addUserCalendar(payload) {
  */
 export async function fetchUserCalendars(calendarId) {
   return api.get(`/user_calendar/all/${calendarId}`);
-}
-
-/**
- * Fetch a single user-calendar link by its id.
- * @param {string} lnkId
- * @returns {Promise<UserCalendar>}
- */
-export async function fetchUserCalendar(lnkId) {
-  return api.get(`/user_calendar/${lnkId}`);
 }
 
 /**

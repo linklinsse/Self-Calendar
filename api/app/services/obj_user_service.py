@@ -1,10 +1,15 @@
+from pydantic import TypeAdapter
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.common.contexts.logged_user_context import get_logged_user_context
 from app.common.errors import raise_app_error, AppErrorCode
 from app.models.obj_user_model import ObjUserModel
-from app.schemas.obj_user_schema import ObjUserSchemaChangePassword, ObjUserSchemaCreate
+from app.schemas.obj_user_schema import (
+    CommonFieldPassword,
+    ObjUserSchemaChangePassword,
+    ObjUserSchemaCreate,
+)
 from app.common.security import hash_password, verify_password
 from app.common.config import settings
 
@@ -90,3 +95,35 @@ def update_user_password(
     session.refresh(logged_user)
 
     return logged_user
+
+
+def admin_reset_password(
+    username: str, new_password: str, session: Session
+) -> ObjUserModel:
+    """Set a user's password without knowing the old one (operator only).
+
+    Not exposed over HTTP — only reachable from the command line
+    (`app/cli.py`), i.e. by whoever has shell access to the server, which is
+    the same person who could read or replace the database file anyway.
+
+    Like a normal password change, bumps token_version so every session
+    (and the Android widget's refresh token) issued before it stops working.
+
+    Raises ValueError if the username does not exist or the password does
+    not meet the same rules as registration.
+    """
+    # Same rules as /auth/register and /user/password — an operator reset
+    # must not be a way around them (bcrypt would also raise past 72 bytes).
+    TypeAdapter(CommonFieldPassword).validate_python(new_password)
+
+    db_user = find_user_by_username(username, session)
+    if db_user is None:
+        raise ValueError(f"no user named {username!r}")
+
+    db_user.hashed_password = hash_password(new_password)
+    db_user.token_version += 1
+
+    session.add(db_user)
+    session.commit()
+    session.refresh(db_user)
+    return db_user

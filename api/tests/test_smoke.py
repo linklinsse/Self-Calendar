@@ -3,10 +3,8 @@ End-to-end HTTP smoke test over the real routes: register, login, create a
 calendar, create a category, create a recurring event, exclude one
 occurrence, edit the event, delete the calendar.
 
-This is the formalized version of the manual TestClient flow described in
-review.md §4 — the one that caught every category endpoint being 100%
-broken when static analysis (ruff, svelte-check, read-through) had missed
-it. Run this after any API change, not just static analysis.
+This flow is what once caught every category endpoint being 100% broken
+when static analysis (ruff, svelte-check, read-through) had missed it. Run this after any API change, not just static analysis.
 """
 
 import time
@@ -65,7 +63,7 @@ def test_full_flow(client):
     r = client.delete(f"/event/{event_id}/{now}", headers=h)
     assert r.status_code == 200, r.text
 
-    # Edit an unrelated field — recurrence must survive (see review.md §4)
+    # Edit an unrelated field — recurrence must survive
     r = client.patch(f"/event/{event_id}", json={"title": "Weekly sync (renamed)"}, headers=h)
     assert r.status_code == 200, r.text
     assert r.json()["obj_recurence"] is not None

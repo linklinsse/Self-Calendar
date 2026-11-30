@@ -73,36 +73,6 @@ export function isToday(d) {
   return sameDay(d, new Date());
 }
 
-/** True if `date` falls within [startDate, endDate] inclusive (day granularity). */
-export function dateInRange(date, startDate, endDate) {
-  const d  = midnight(date);
-  const s  = midnight(startDate);
-  const e  = midnight(endDate);
-  return d >= s && d <= e;
-}
-
-// ── Event coverage ────────────────────────────────────────────
-
-/**
- * Returns true if the event covers the given calendar day.
- * Handles single-day, multi-day, all-day, and recurring events.
- *
- * @param {import('./services/event.service.js').CalEvent} ev
- * @param {Date} date
- */
-export function eventCoversDay(ev, date) {
-  const start = ev.startDate instanceof Date ? ev.startDate : new Date(ev.startDate);
-  const end   = ev.endDate   instanceof Date ? ev.endDate   : new Date(ev.endDate ?? ev.startDate);
-  return dateInRange(date, start, end);
-}
-
-/** True if the event spans more than one calendar day. */
-export function isMultiDay(ev) {
-  const s = midnight(ev.startDate instanceof Date ? ev.startDate : new Date(ev.startDate));
-  const e = midnight(ev.endDate   instanceof Date ? ev.endDate   : new Date(ev.endDate ?? ev.startDate));
-  return e > s;
-}
-
 // ── Week helpers ──────────────────────────────────────────────
 
 /** First day of the week containing `d`, respecting FIRST_DAY_OF_WEEK config (0=Sun, 1=Mon). */

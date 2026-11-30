@@ -51,7 +51,7 @@ export async function logout() {
 }
 
 /**
- * Fetch the currently authenticated user from GET /user/me.
+ * Fetch the currently authenticated user from GET /auth/me.
  * @returns {Promise<User|null>}
  */
 export async function getMe() {

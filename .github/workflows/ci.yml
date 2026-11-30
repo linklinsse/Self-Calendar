@@ -35,15 +35,8 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked --dev --extra google-import
 
-      # Advisory for now: `ruff check` currently reports ~84 pre-existing
-      # findings (mostly import ordering and line length against the
-      # line-length = 80 already configured in pyproject.toml). Clearing
-      # those is its own change; blocking on them here would just mean CI is
-      # red from the day it is switched on and nobody reads it. Drop
-      # continue-on-error once the backlog is cleared.
-      - name: Lint (advisory)
+      - name: Lint
         run: uv run ruff check
-        continue-on-error: true
 
       # conftest.py points DB_URL at a throwaway temp file and sets a
       # non-placeholder SECRET_KEY before importing the app, so no conf/.env
@@ -79,14 +72,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Advisory for the same reason as ruff above: svelte-check currently
-      # reports ~461 errors across 33 files, almost all "implicitly has an
-      # 'any' type" on a JS codebase being checked with TS rules. Real
-      # signal, but a pre-existing backlog. Drop continue-on-error once it
-      # is cleared (or relax the tsconfig if full typing is not the goal).
-      - name: Type-check (advisory)
+      # Fails on errors only; the remaining a11y warnings are reported.
+      - name: Type-check
         run: npm run check
-        continue-on-error: true
 
       - name: Test
         run: npm test

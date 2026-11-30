@@ -1,13 +1,13 @@
 # Self Calendar
 
-A polished, themeable personal calendar app built with **Svelte 5 + SvelteKit**. Runs entirely on sample data out of the box — no backend required.
+A themeable personal calendar app built with **Svelte 5 + SvelteKit**, packaged for Android/iOS with Capacitor. It needs the Self Calendar API (`../api`) to run — there is no offline or sample-data mode.
 
 ---
 
 ## Quick start
 
 ```bash
-cd self-calendar
+cd app
 npm install        # requires Node ≥ 20
 npm run dev        # → http://localhost:5173
 ```
@@ -15,16 +15,18 @@ npm run dev        # → http://localhost:5173
 Build for production:
 
 ```bash
-npm run build
+npm run build      # → build/
 npm run preview
 ```
+
+The Makefile wraps the same commands (`make init`, `make dev`, `make build`, `make preview`; `make help` lists the rest).
 
 Checks:
 
 ```bash
-npm test           # vitest — recurrence expansion (src/lib/*.test.js)
+npm test           # vitest — recurrence, stores, API client (src/**/*.test.js)
 npm run test:watch
-npm run check      # svelte-check (has a large pre-existing error baseline)
+npm run check      # svelte-check (must stay at 0 errors — CI fails otherwise)
 ```
 
 `npm test` is the one to run after touching `src/lib/utils.js`. Its recurrence
@@ -35,9 +37,11 @@ and requested range. It exists because that code silently stopped rendering
 daily events older than ~4.1 years, and it caught a wrong fix for that bug
 before it shipped.
 
-Note that recurrence expansion also has a hand-maintained Kotlin port in
-`android/app/src/main/java/app/selfcalendar/app/widget/WidgetDataFetcher.kt`,
-which these tests do **not** cover. Change both together — it has drifted twice.
+The same expansion exists in the API (`api/app/common/utils/recurrence_expansion.py`,
+the canonical one, which the Android widget uses). `utils.conformance.test.js`
+checks this copy against a fixture generated from it — after a deliberate
+recurrence change, regenerate it with
+`cd ../api && uv run python scripts/generate_conformance_fixture.py`.
 
 CI runs all of the above on every push — see
 [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml).
@@ -109,15 +113,6 @@ The `<queries>` element in `AndroidManifest.xml` is load-bearing: without it
 `resolveActivity()` returns null on Android 11+ even with a calendar app
 installed, and the feature reports "no calendar app" on every modern device.
 
-Or use the Makefile:
-
-```bash
-make init     # install all dependencies
-make dev      # start dev server
-make build    # production build → dist/
-make preview  # preview the production build
-```
-
 ---
 
 ## Project structure
@@ -127,10 +122,12 @@ src/
 ├── app.html                    ← SvelteKit HTML shell (required)
 ├── routes/
 │   ├── +layout.ts              ← prerender = true, ssr = false (SPA / Capacitor)
+│   ├── +layout.svelte          ← Native shell: Android back button, selfcalendar:// deep links
 │   └── +page.svelte            ← Root page: session restore → AppShell or LoginScreen
 │
 ├── components/
-│   ├── LoginScreen.svelte      ← Sign-in form (no register — API has no endpoint)
+│   ├── LoginScreen.svelte      ← Sign in / Register (Register hidden when USER_CREATION=False)
+│   ├── ServerPicker.svelte     ← "Server" section of the login screen: per-browser API URL
 │   ├── AppShell.svelte         ← Main layout shell (sidebar + topbar + content)
 │   ├── Sidebar.svelte          ← Collapsible left sidebar (desktop + mobile drawer)
 │   ├── Topbar.svelte           ← Header bar with navigation + hamburger
@@ -156,7 +153,6 @@ src/
 │   │   └── ThemePicker.svelte      ← Inline theme grid in the sidebar
 │   │
 │   └── ui/
-│       ├── MiniCalendar.svelte ← Date-picker widget used in EventPanel
 │       ├── FilterDrawer.svelte ← Mobile filter overlay
 │       ├── ViewSwitcher.svelte ← Month / Week / Day tab strip
 │       └── Toast.svelte        ← Snackbar notifications
@@ -164,6 +160,7 @@ src/
 └── lib/
     ├── config.js               ← All env-var configuration (API URL, theme, locale, …)
     ├── utils.js                ← Pure date/time/recurrence helpers (locale-aware)
+    ├── rrule.js                ← Internal recurrence → RFC 5545 RRULE (export to device calendar)
     │
     ├── stores/                 ← Svelte reactive stores
     │   ├── index.js            ← Public store API — the only import path for components
@@ -178,7 +175,8 @@ src/
     │   ├── auth.service.js     ← login / logout / getMe
     │   ├── calendar.service.js ← Calendar CRUD + user-calendar membership
     │   ├── category.service.js ← Category CRUD via /category (title/color/icon/calendar_id)
-    │   └── event.service.js    ← Event CRUD with unix-timestamp serialisation
+    │   ├── event.service.js    ← Event CRUD with unix-timestamp serialisation
+    │   └── systemCalendar.service.js ← "Add to my calendar" via the native CalendarBridge plugin
     │
     ├── widgetSync.js           ← Pushes theme + auth (not events) to the native Android home-screen widget (Capacitor)
     │
@@ -189,7 +187,8 @@ src/
         ├── sageDusk.js         ← Dark mint / forest
         ├── midnightInk.js      ← Deep indigo / lavender
         ├── oceanBreeze.js      ← Dark teal
-        └── sunflower.js        ← Sunflower yellow
+        ├── sunflower.js        ← Sunflower yellow
+        └── unicorn.js          ← Light pastel (the only light theme)
 ```
 
 ---
@@ -215,6 +214,7 @@ Available theme keys:
 | `midnightInk`     | 💜 Lavender  | Deep indigo           |
 | `oceanBreeze`     | 🩵 Teal      | Dark ocean            |
 | `sunflower`       | 🌻 Yellow    | Sunflower             |
+| `unicorn`         | 🦄 Pastel    | Light                 |
 
 ### Add a custom theme
 
@@ -243,14 +243,16 @@ VITE_API_BASE_URL=https://api.yourdomain.com
 
 | Service                     | Endpoints                                                                         |
 |-----------------------------|-----------------------------------------------------------------------------------|
-| `auth.service.js`           | `POST /auth/login` → `{ access_token }` · `POST /auth/register` · `GET /auth/me` |
-| `calendar.service.js`       | `GET/POST /calendar/` · `GET/PATCH/DELETE /calendar/{id}`                         |
-|                             | `GET/POST /user_calendar/` · `GET/PATCH/DELETE /user_calendar/{id}`               |
+| `auth.service.js`           | `POST /auth/login` → bare JWT string · `POST /auth/register` · `GET /auth/me` · `GET /auth/config` |
+|                             | `POST /auth/refresh-token` · `PATCH /user/password`                               |
+| `api.js`                    | `POST /auth/refresh` (automatic, on a 401)                                        |
+| `calendar.service.js`       | `GET/POST /calendar/` · `PATCH/DELETE /calendar/{id}` · `PATCH /calendar/reorder` |
+|                             | `POST /user_calendar/` · `GET /user_calendar/all/{calendar_id}` · `PATCH/DELETE /user_calendar/{id}` |
 | `category.service.js`       | `GET /category/calendar/{calendar_id}` · `POST /category/` · `PATCH/DELETE /category/{id}` |
 | `event.service.js`          | `POST /event/` · `GET /event/range?calendar_ids=&category_ids=&from_date=&to_date=` |
 |                             | `GET/PATCH/DELETE /event/{id}` · `DELETE /event/{id}/{date}` (exclude one occurrence) |
 
-> **Note:** Registration is gated server-side by the `USER_CREATION` setting — if disabled, `POST /auth/register` returns 401 and accounts must be created directly in the database.
+> **Note:** Registration is gated server-side by the `USER_CREATION` setting — if disabled, `POST /auth/register` returns 403 `REGISTRATION_DISABLED` and the login screen hides its Register tab (it reads `GET /auth/config`).
 
 ### Authentication
 
@@ -258,13 +260,13 @@ The client uses a JWT bearer token stored in `localStorage` under the key `sc_au
 
 ### Event field names
 
-All events use the canonical API field names throughout the codebase:
+Wire format (what the API sends and receives):
 
 | Field         | Type      | Description                              |
 |---------------|-----------|------------------------------------------|
 | `calendar_id` | `string`  | ID of the owning calendar                |
 | `category_id` | `string?` | ID of the assigned category (optional)   |
-| `adresse`     | `string?` | Location / address                       |
+| `address`     | `string?` | Location / address (`adresse` on the client-side object) |
 | `description` | `string?` | Notes / body text                        |
 | `date_start`  | `number`  | Unix timestamp (API wire format)         |
 | `date_end`    | `number`  | Unix timestamp (API wire format)         |
@@ -307,7 +309,7 @@ All variables can be set in `.env.local` (gitignored) prefixed with `VITE_` for 
 
 ## Mobile (Capacitor)
 
-This app targets Android and iOS via Capacitor. The build output (`dist/`) is synced to the native project folders.
+This app targets Android and iOS via Capacitor. The build output (`build/`) is synced to the native project folders.
 
 ```bash
 make android   # build + sync + open Android Studio
@@ -321,7 +323,7 @@ Requires Android Studio (Android) and Xcode (iOS/macOS only).
 
 The month-grid widget (`android/app/src/main/java/app/selfcalendar/app/widget/`) fetches its own events directly from the API — it does not depend on anything in the app's in-memory/view-scoped state. `src/lib/widgetSync.js` only pushes two things to the native `WidgetBridge` Capacitor plugin: the active **theme** (`updateTheme`, whenever the user changes it) and the **JWT + API base URL** (`updateAuth`, whenever login state changes). Both calls are no-ops on web/iOS (`Capacitor.isNativePlatform()` guard) and fail silently if the plugin isn't registered.
 
-Native side (`WidgetDataFetcher.kt`): calls `GET /calendar/`, `GET /category/calendar/{id}` (for event colors), and `GET /event/range` itself using the synced token, then expands recurring events into per-day occurrences with a Kotlin port of `utils.js`'s `getOccurrencesInRange`/`_nextOccurrence`. Triggered on widget placement, the periodic `updatePeriodMillis` refresh (`month_widget_info.xml`), the widget's own prev/next month buttons, and on login/logout — each time for whichever month the widget is currently showing. On any fetch failure (offline, no token yet, expired token) it just keeps showing the last successfully fetched data rather than clearing the widget.
+Native side (`WidgetDataFetcher.kt`): calls `GET /calendar/`, `GET /category/calendar/{id}` (for event colors), and `GET /event/range?expand=true` itself using the synced token — recurring events arrive already expanded by the API, so the widget has no recurrence logic of its own. Triggered on widget placement, the periodic `updatePeriodMillis` refresh (`month_widget_info.xml`), the widget's own prev/next month buttons, and on login/logout — each time for whichever month the widget is currently showing. On any fetch failure (offline, no token yet, expired token) it just keeps showing the last successfully fetched data rather than clearing the widget.
 
 This used to work by mirroring the app's `visibleEvents` store, which broke whenever the app navigated to a narrower view (e.g. Day view would make the widget appear to lose events) — the widget fetching its own data sidesteps that entirely.
 
@@ -329,7 +331,7 @@ The synced JWT is stored in its own `EncryptedSharedPreferences`-backed file (`T
 
 ### App icon / favicon
 
-The source design is `selfcalendar_favicon_26_pink.svg` (repo root of `app/`) — a design comp with two size previews of the same icon (dark rounded-square card, pink header with two "binder hole" dots, bold pink "26"). The actual usable master is `src/static/favicon.svg` (just the icon, no captions/duplicate previews), used directly as the web favicon (`app.html`: SVG primary, `favicon.png`/`apple-touch-icon.png` as PNG fallbacks for browsers/platforms that need one).
+The source design is `selfcalendar_favicon_26_pink.svg` (repo root of `app/`) — a design comp with two size previews of the same icon (dark rounded-square card, pink header with two "binder hole" dots, bold pink "26"). The actual usable master is `static/favicon.svg` (just the icon, no captions/duplicate previews), used directly as the web favicon (`app.html`: SVG primary, `favicon.png`/`apple-touch-icon.png` as PNG fallbacks for browsers/platforms that need one).
 
 Android's adaptive icon system needs the design split into two layers, not one flat image:
 - **Background** — a plain color (`res/values/ic_launcher_background.xml`, `#141414`, matching the card's own background) rather than a raster image.
@@ -341,7 +343,7 @@ If the design ever changes, regenerate from `favicon.svg` (full icon) and a fore
 
 ## Docker
 
-A multi-stage Dockerfile is included. It builds the static assets and serves them with nginx. `docker-entrypoint.sh` injects `API_BASE_URL`/`THEME`/`HOUR_FORMAT`/etc. into `env-config.js` at container start (read by `config.js`), so the same image works against any backend without rebuilding — built with `jq -n --arg` rather than raw shell interpolation, so a `"`/newline in an env var like `APP_NAME` can't produce broken or injected JS. `nginx.conf` (copied in at build time) adds baseline security headers (`X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`) — no CSP, since a meaningfully-scoped `connect-src` needs to know the deployment's API origin, which is only set at container start, not at nginx-config time. A `HEALTHCHECK` is defined so `docker-compose.yml`'s `autoheal` labels (and `api`'s `depends_on: condition: service_healthy`) actually mean something — it hits `http://127.0.0.1/`, not `localhost`, since `localhost` resolves to `::1` first inside the container and nginx only listens on IPv4.
+A multi-stage Dockerfile is included. It builds the static assets and serves them with nginx. `docker-entrypoint.sh` injects `API_BASE_URL`/`THEME`/`HOUR_FORMAT`/etc. into `env-config.js` at container start (read by `config.js`), so the same image works against any backend without rebuilding — built with `jq -n --arg` rather than raw shell interpolation, so a `"`/newline in an env var like `APP_NAME` can't produce broken or injected JS. `nginx.conf` (copied in at build time) adds baseline security headers (`X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`) — no CSP, since a meaningfully-scoped `connect-src` needs to know the deployment's API origin, which is only set at container start, not at nginx-config time. A `HEALTHCHECK` is defined so Docker can report the container's health — it hits `http://127.0.0.1/`, not `localhost`, since `localhost` resolves to `::1` first inside the container and nginx only listens on IPv4.
 
 ```bash
 docker build -t self-calendar .

@@ -17,7 +17,6 @@
   import {
     catEditorId, categories, calendars,
     createCategory, updateCategory, removeCategory,
-    showToast,
   } from '../../lib/stores/index.js';
 
   // ── Preset options ─────────────────────────────────────────

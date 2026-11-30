@@ -29,11 +29,15 @@ RUN mkdir -p /work/db && chown -R nonroot:nonroot /work/db
 # for why this is necessary and can't just be a build-time chown + USER.
 COPY docker-entrypoint.sh /docker-entrypoint.sh
 RUN chmod +x /docker-entrypoint.sh
+
+# Operator commands (reset a password, list users) — see app/cli.py:
+#   docker compose exec api selfcalendar reset-password <username>
+COPY selfcalendar-cli.sh /usr/local/bin/selfcalendar
+RUN chmod +x /usr/local/bin/selfcalendar
 ENTRYPOINT ["/docker-entrypoint.sh"]
 
-# autoheal (docker-compose.yml) restarts containers Docker reports as
-# unhealthy — without a HEALTHCHECK, "unhealthy" never fires and it's a
-# no-op. No curl/wget in this base image, so use python3 directly.
+# web's `depends_on: condition: service_healthy` (docker-compose.yml) waits
+# on this. No curl/wget in this base image, so use python3 directly.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
   CMD ["python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8082/docs', timeout=2)"]
 

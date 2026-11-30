@@ -34,27 +34,6 @@ def create_event_recurence(
     session.refresh(db_recurence)
     return db_recurence
 
-# Not used right now
-# def update_event_recurence(
-#     updated_recurence: ObjEventRecurenceSchemaEdit,
-#     session: Session,
-# ) -> ObjEventRecurenceModel:
-#     recurence = session.get(ObjEventRecurenceModel, recurence_id)
-#     if recurence is None:
-#         raise HTTPException(
-#             status_code=status.HTTP_404_NOT_FOUND,
-#             detail="Recurence not found",
-#         )
-
-#     patch_data = updated_recurence.model_dump(exclude_unset=True)
-#     for key, value in patch_data.items():
-#         setattr(recurence, key, value)
-
-#     session.add(recurence)
-#     session.commit()
-#     session.refresh(recurence)
-#     return recurence
-
 # The fields that actually define a recurrence rule. `estimated_end_date` is
 # derived (see compute_estimated_end) and `id` / exceptions are not part of
 # the rule itself, so neither participates in the comparison.

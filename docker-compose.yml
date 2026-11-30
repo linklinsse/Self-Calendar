@@ -5,8 +5,6 @@ services:
       dockerfile: Dockerfile
     image: selfcalendar-web:latest
     container_name: SelfCalendar-web
-    labels:
-      "autoheal": "true"
     restart: always
     ports:
       # Host:container — container is nginx, always listening on 80
@@ -42,8 +40,6 @@ services:
       dockerfile: Dockerfile
     image: selfcalendar-api:latest
     container_name: SelfCalendar-api
-    labels:
-      "autoheal": "true"
     restart: always
     ports:
       - "${API_PORT:-8787}:8082"
