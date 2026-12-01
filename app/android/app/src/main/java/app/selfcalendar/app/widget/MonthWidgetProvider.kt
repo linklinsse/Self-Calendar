@@ -278,10 +278,16 @@ class MonthWidgetProvider : AppWidgetProvider() {
         }
 
         /**
-         * Fetches this widget's currently-displayed month from the API
-         * (blocking — call off the main thread), caches the result, and
-         * re-renders. No-ops (keeps whatever was last cached) on any
-         * failure — no auth synced yet, network error, expired token, etc.
+         * Fetches from the API (blocking — call off the main thread), merges
+         * the result into the cache, and re-renders. No-ops (keeps whatever
+         * was last cached) on any failure — no auth synced yet, no network,
+         * expired token, etc.
+         *
+         * The cache always keeps the "home" range — this month and next
+         * month, see homeRange() — whatever month the widget is showing, so
+         * the current schedule is still there after losing the network, even
+         * if the widget was browsed to another month while online, and even
+         * if the month changes while offline.
          *
          * @param expectedGeneration when set (nav-triggered refreshes — see
          *   onReceive), the fetched result is discarded instead of written
@@ -303,11 +309,87 @@ class MonthWidgetProvider : AppWidgetProvider() {
             val anchor = Calendar.getInstance()
             anchor.add(Calendar.MONTH, monthOffset)
             val grid = buildMonthGrid(anchor.get(Calendar.YEAR), anchor.get(Calendar.MONTH), firstDayOfWeek)
+            val shown = grid.first() to grid.last()
+            val home = homeRange(firstDayOfWeek)
+            val keep = listOf(home, shown)
 
-            val fresh = WidgetDataFetcher.fetchWidgetData(context, grid.first(), grid.last()) ?: return
+            // On the current month, one request covers both what is shown
+            // and next month (the home range contains this month's grid).
+            val fetched = if (monthOffset == 0) home else shown
+            val fresh = WidgetDataFetcher.fetchWidgetData(context, fetched.first, fetched.second) ?: return
             if (expectedGeneration != null && navGeneration[widgetId] != expectedGeneration) return
-            prefs.edit().putString("events", serializeEventsCache(fresh)).apply()
+            mergeIntoCache(context, fresh, fetched, keep)
             updateWidget(context, mgr, widgetId)
+
+            // Periodic refresh while the widget sits on another month: also
+            // refresh the home months, or they would only ever be as recent
+            // as the last time the widget showed them. Skipped on navigation
+            // taps, which only need the month being navigated to.
+            if (monthOffset != 0 && expectedGeneration == null) {
+                val homeFresh = WidgetDataFetcher.fetchWidgetData(context, home.first, home.second) ?: return
+                mergeIntoCache(context, homeFresh, home, keep)
+            }
+        }
+
+        /** Serialises read-modify-write of the events cache: a periodic
+         * refresh and a navigation refresh can run on two threads at once. */
+        private val cacheLock = Any()
+
+        /**
+         * This month's grid through the end of next month's grid — the range
+         * the cache always keeps, so it survives going offline. Next month is
+         * included so the widget isn't empty after a month change while
+         * offline.
+         */
+        private fun homeRange(firstDayOfWeek: Int): Pair<Calendar, Calendar> {
+            val now = Calendar.getInstance()
+            val thisGrid = buildMonthGrid(now.get(Calendar.YEAR), now.get(Calendar.MONTH), firstDayOfWeek)
+            val next = Calendar.getInstance()
+            next.set(Calendar.DAY_OF_MONTH, 1)
+            next.add(Calendar.MONTH, 1)
+            val nextGrid = buildMonthGrid(next.get(Calendar.YEAR), next.get(Calendar.MONTH), firstDayOfWeek)
+            return thisGrid.first() to nextGrid.last()
+        }
+
+        /**
+         * Writes [fresh] — everything the API returned for [fetched] — into
+         * the cache, *merging* by date instead of replacing the whole cache.
+         *
+         * Every date inside [fetched] takes the fresh value (a date with no
+         * events any more is dropped, so deletions show). Cached dates
+         * outside it are kept if they fall in one of [keep] (the home range
+         * and the month on screen) and dropped otherwise, which keeps the
+         * cache bounded to a few months instead of growing with every month
+         * ever browsed.
+         */
+        private fun mergeIntoCache(
+            context: Context,
+            fresh: Map<String, List<WidgetEvent>>,
+            fetched: Pair<Calendar, Calendar>,
+            keep: List<Pair<Calendar, Calendar>>,
+        ) {
+            // Local formatter: SimpleDateFormat is not thread-safe, and this
+            // runs on whichever background thread did the fetch.
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            fun dayRange(r: Pair<Calendar, Calendar>) = fmt.format(r.first.time) to fmt.format(r.second.time)
+            // ISO dates compare correctly as plain strings.
+            fun Pair<String, String>.has(date: String) = date >= first && date <= second
+
+            val fetchedDays = dayRange(fetched)
+            val keepDays = keep.map(::dayRange)
+
+            synchronized(cacheLock) {
+                val prefs = context.getSharedPreferences("widget_data", Context.MODE_PRIVATE)
+                val cached = parseEvents(prefs.getString("events", "[]") ?: "[]")
+                val merged = HashMap<String, List<WidgetEvent>>()
+                for ((date, list) in cached) {
+                    if (!fetchedDays.has(date) && keepDays.any { it.has(date) }) merged[date] = list
+                }
+                merged.putAll(fresh)
+                // commit(), not apply(): the next merge (possibly on another
+                // thread) has to read this one's result.
+                prefs.edit().putString("events", serializeEventsCache(merged)).commit()
+            }
         }
 
         /** Serializes fetched events back into the same flat JSON shape
