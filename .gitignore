@@ -7,6 +7,11 @@
 # distinct from /conf/.env above (the api's runtime settings).
 /.env
 
+# Local changes to docker-compose.yml on a deployment (extra labels, volumes,
+# networks...). Compose merges this file automatically, and keeping it out of
+# git means `git pull` never conflicts with it.
+/docker-compose.override.yml
+
 # Build artifacts that shouldn't be committed (a Gradle --output flag run on
 # Windows once got captured literally as "app/android/D:DevEnv")
 *.apk

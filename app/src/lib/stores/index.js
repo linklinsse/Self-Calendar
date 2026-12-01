@@ -10,7 +10,7 @@ import { get } from 'svelte/store';
 import * as authSvc from '../services/auth.service.js';
 import * as calSvc  from '../services/calendar.service.js';
 import { getToken } from '../services/api.js';
-import { syncWidgetAuth } from '../widgetSync.js';
+import { clearWidgetAuth, syncWidgetAuth } from '../widgetSync.js';
 
 export * from './auth.js';
 export * from './ui.js';
@@ -110,6 +110,9 @@ export async function changePassword(oldPassword, newPassword) {
 export async function logoutUser() {
   await authSvc.logout().catch(() => {});
   currentUser.set(null);
+  // The one place a sign-out reaches the home-screen widget — see
+  // clearWidgetAuth for why this isn't tied to currentUser becoming null.
+  await clearWidgetAuth();
   events.set([]); calendars.set([]); categories.set([]);
   panelEvent.set(null);
   sidebarOpen.set(false);
