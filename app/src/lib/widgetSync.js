@@ -45,6 +45,27 @@ export async function syncWidgetAuth() {
   }
 }
 
+/**
+ * Tell the widget the user signed out: it drops its tokens and its cached
+ * events, so a signed-out account's schedule doesn't stay on the home screen.
+ *
+ * Called from logoutUser() only — i.e. an explicit sign-out, or a 401 the
+ * refresh token could not recover from. Deliberately NOT driven by
+ * `currentUser` being null: that is also the state of every app launch
+ * before restoreSession() finishes, and of a launch with no network (the
+ * session can't be checked, so no user is set). Clearing the widget there
+ * wiped its token and cache every time the app was opened offline, leaving
+ * it empty — and unable to refetch even once the network came back.
+ */
+export async function clearWidgetAuth() {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await WidgetBridge.updateAuth({ token: '', refreshToken: '', apiBaseUrl: API_BASE_URL });
+  } catch {
+    // not on native or plugin not ready yet — ignore
+  }
+}
+
 export function initWidgetSync() {
   if (!Capacitor.isNativePlatform()) return;
 
@@ -71,17 +92,10 @@ export function initWidgetSync() {
     }
   });
 
+  // Only pushes a signed-in session. A null user is not a sign-out (see
+  // clearWidgetAuth): the store starts out null on every launch, and stays
+  // null when the app is opened offline.
   currentUser.subscribe(async (user) => {
-    if (!user) {
-      try {
-        // Empty token means signed out; the plugin clears the refresh token
-        // too, so the widget can't renew itself for a signed-out account.
-        await WidgetBridge.updateAuth({
-          token: '', refreshToken: '', apiBaseUrl: API_BASE_URL,
-        });
-      } catch { /* not on native or plugin not ready yet */ }
-      return;
-    }
-    await syncWidgetAuth();
+    if (user) await syncWidgetAuth();
   });
 }

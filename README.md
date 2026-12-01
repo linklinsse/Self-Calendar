@@ -115,6 +115,8 @@ cp .env.example .env
 
 See `.env.example` for the full list of variables. One thing that file can't do for you: if you change `WEB_PORT`, also update `CORS_ORIGINS` in `conf/.env` to match — that's a separate file read by the `api` container itself, not reachable from `docker-compose.yml`'s own variable substitution.
 
+Anything else specific to your server (extra labels, volumes, networks) goes in a `docker-compose.override.yml` next to `docker-compose.yml`: Compose merges it automatically, and it is gitignored, so `git pull` never conflicts with it. Check the merged result with `docker compose config`.
+
 ### Configuration files at a glance
 
 | File | Read by | Holds | In git? |
